@@ -9,23 +9,28 @@ from patsy import dmatrices
 
 def prepare(path):
     d = pd.read_csv(path, low_memory=False)
+    if len(d.columns) == 1: d = pd.read_csv(path, sep=';', low_memory=False)
     d['open'] = pd.to_datetime(d.open_dt, errors='coerce')
     info = pd.to_datetime(d.info_dt, errors='coerce')
     keys = ['client_id', 'year']
     cols = ['gender_cd','education_level','marital_status','children_cnt','age_group',
             'settlement_type','avg_monthly_spend_scaled','job_category']
     dem = d.sort_values('info_dt').groupby(keys)[cols].last().reset_index()
-    same_open = d.open.dt.year.eq(d.year) & d.open.le(info)
+    same_open = d.open.dt.year.eq(d.year) & d['open'].le(info)
     target = d.assign(y=(same_open & d.credit_type_desc.eq('Микрозаем')).astype(int)).groupby(keys).y.max().reset_index()
     a = dem.merge(target, on=keys, validate='one_to_one').dropna(subset=['avg_monthly_spend_scaled','gender_cd']).copy()
     a['married'] = a.marital_status.isin(['В браке','Гражданский брак']).astype(int)
-    a['has_child'] = a.children_cnt.astype(str).ne('0').astype(int)
-    a['nonurban'] = a.settlement_type.eq('Прочее').astype(int)
+    a['has_child'] = pd.to_numeric(a.children_cnt, errors='coerce').gt(0).astype(int)
+    a['nonurban'] = ~a.settlement_type.astype(str).str.strip().str.lower().eq('город')
+    a['nonurban'] = a['nonurban'].astype(int)
+    a['age_group'] = a.age_group.replace({'70-79':'70-89','80-89':'70-89'})
+    a = a.loc[a.age_group.isin(['20-29','30-39','40-49','50-59','60-69','70-89'])].copy()
+    a['education_level'] = a.education_level.replace({'Учёная степень':'Академическая и учёная степень','Академическая степень':'Академическая и учёная степень'})
     lspend = np.log2(1 + a.avg_monthly_spend_scaled)
     a['spend_z'] = (lspend-lspend.mean()) / lspend.std(ddof=0)
     a['edu4'] = pd.Categorical(a.education_level, categories=['Среднее','Неоконченное высшее','Высшее','Академическая и учёная степень'], ordered=True)
     a['job2'] = a.job_category.fillna('Неизвестно')
-    return a
+    return a.dropna(subset=['edu4','spend_z','age_group']).reset_index(drop=True)
 
 def fit(a, formula, path):
     model = smf.glm(formula, a, family=sm.families.Binomial()).fit(cov_type='cluster', cov_kwds={'groups':a.client_id})
