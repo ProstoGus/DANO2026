@@ -58,6 +58,21 @@ def credit_penetration(d,out):
         else: ax.set_axis_off()
     save(fig,out,'education_other_credit_types.png')
     print('Clients:',len(clients),'microloan holders:',flags['Микрозаем'].sum())
+    # Factual customer profile: compare within-category penetration as well as counts.
+    profile=[]
+    for feature in ['education_level','gender_cd','age_group','marital_status','children_cnt','settlement_type','job_category']:
+        if feature not in clients: continue
+        t=pd.DataFrame({'group':clients[feature],'mfo':flags['Микрозаем'].astype(int)})
+        stats=t.groupby('group',dropna=False).mfo.agg(['size','sum','mean']).reset_index()
+        stats.insert(0,'feature',feature)
+        profile.append(stats)
+    pd.concat(profile,ignore_index=True).to_csv(out/'demographic_profile.csv',index=False)
+    t = pd.concat(profile,ignore_index=True)
+    t = t[t.feature.eq('education_level')].set_index('group').reindex(EDU)
+    fig,ax=plt.subplots(figsize=(11,6))
+    ax.bar(range(4),100*t['mean'],color=GREEN)
+    ax.set_xticks(range(4),LABELS);ax.set_ylabel('Доля клиентов с микрозаймом, %')
+    save(fig,out,'demographic_education_normalized.png')
 
 def model_figures(a,model,out):
     X=pd.DataFrame(model.model.exog,columns=model.model.exog_names,index=a.index)
